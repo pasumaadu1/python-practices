@@ -141,6 +141,121 @@ cd python-practices
 
 ---
 
+## 🧠 Concurrency ஆழமான கோட்பாடுகள் (Interview Guide)
+
+### 1. எதை எப்போது தேர்ந்தெடுப்பது? (Decision Flowchart)
+
+```mermaid
+flowchart TD
+    Start["உங்கள் வேலை எந்த வகை?"] --> CheckType{"I/O-Bound ஆ அல்லது CPU-Bound ஆ?"}
+    CheckType -->|"CPU-Bound (கணக்கீடு, ML, Image/PDF)"| MP["Multiprocessing / ProcessPoolExecutor"]
+    CheckType -->|"I/O-Bound (API, DB, Network, LLM)"| CheckScale{"எத்தனை Concurrent வேலைகள்?"}
+    CheckScale -->|"நூற்றுக்கணக்கான / ஆயிரக்கணக்கான (Async Libraries உள்ளன)"| Async["Asyncio (Event Loop + Semaphore)"]
+    CheckScale -->|"குறைவான வேலைகள் / Blocking Library (requests, legacy DB)"| Thread["Multithreading (ThreadPoolExecutor)"]
+```
+
+---
+
+### 2. Python GIL (Global Interpreter Lock) — வரம்புகள் & தீர்வுகள்
+
+**GIL என்றால் என்ன?**
+CPython-ல் ஒரே நேரத்தில் **ஒரு Thread மட்டுமே** Python bytecode-ஐ இயக்க அனுமதிக்கும் ஒரு Mutex (Lock) தான் GIL. Memory management (Reference Counting) பாதுகாப்பாக இருக்க இது உருவாக்கப்பட்டது.
+
+```mermaid
+flowchart LR
+    subgraph MT["Multithreading (ஒரே Process - GIL தடை)"]
+        T1["Thread 1"] --> GIL["Python GIL (ஒரு நேரத்தில் 1 மட்டும்)"]
+        T2["Thread 2"] --> GIL
+        GIL --> Core1["CPU Core 1"]
+    end
+
+    subgraph MP["Multiprocessing (தனித்தனி Process - GIL இல்லை)"]
+        P1["Process 1 (தனி GIL)"] --> C1["CPU Core 1"]
+        P2["Process 2 (தனி GIL)"] --> C2["CPU Core 2"]
+    end
+```
+
+- **GIL எப்போது பிரச்சனையாகும்?**: CPU-bound வேலைகளில் (loops, math, JSON parsing, encryption) 4 Threads போட்டாலும், ஒரே ஒரு CPU Core மட்டுமே வேலை செய்யும் — வேகம் கூடாது.
+- **GIL எப்போது தடையாக இருக்காது?**:
+  - **I/O-bound வேலைகள்**: `time.sleep()`, Network/API call, File read/write நடக்கும்போது Python தானாக GIL-ஐ விடுவிக்கும் (release). எனவே மற்ற Threads வேலை செய்யலாம்.
+  - **C Extensions**: `NumPy`, `Pandas`, `OpenCV` போன்றவை C/C++ அளவில் GIL-ஐ விடுவித்து பல cores-ஐப் பயன்படுத்தும்.
+- **GIL-ஐத் தாண்டும் வழிகள்**:
+  1. `multiprocessing` / `ProcessPoolExecutor` பயன்படுத்துதல்.
+  2. `NumPy` / `Cython` / `Rust (PyO3)` extensions பயன்படுத்துதல்.
+  3. Python 3.13+ Free-Threaded mode (`--disable-gil` experimental build).
+
+---
+
+### 3. Race Conditions & Deadlocks (சிக்கல்கள் & தடுப்பு முறைகள்)
+
+#### அ) Race Condition
+இரண்டு அல்லது அதற்கு மேற்பட்ட Threads ஒரே நேரத்தில் shared variable-ஐப் படித்து மாற்றும்போது, இயக்க வரிசையைப் (timing) பொறுத்து தவறான விடை வருவதே **Race Condition** (இதை `02_race_condition_and_lock.py`-ல் நேரடியாகப் பார்க்கலாம்).
+- **தீர்வு**: `threading.Lock()`, `threading.RLock()`, அல்லது thread-safe `queue.Queue` பயன்படுத்துதல்.
+
+#### ஆ) Deadlock (முட்டுக்கட்டை)
+Thread A, `Lock 1`-ஐப் பிடித்துக்கொண்டு `Lock 2`-க்காகக் காத்திருக்கும்; அதே நேரத்தில் Thread B, `Lock 2`-ஐப் பிடித்துக்கொண்டு `Lock 1`-க்காகக் காத்திருக்கும். இருவரும் எப்போதும் விடுவிக்க மாட்டார்கள் — ப்ரோக்ராம் அப்படியே நின்றுவிடும் (**Deadlock**).
+
+```mermaid
+flowchart LR
+    TA["Thread A"] -->|"வைத்திருக்கிறது"| L1["Lock 1"]
+    TB["Thread B"] -->|"வைத்திருக்கிறது"| L2["Lock 2"]
+    TA -.->|"காத்திருக்கிறது"| L2
+    TB -.->|"காத்திருக்கிறது"| L1
+```
+
+- **Deadlock-ஐத் தடுக்கும் 4 முக்கிய வழிகள்**:
+  1. **Consistent Lock Ordering**: அனைத்து Threads-ம் எப்போதும் ஒரே வரிசையில் (`Lock 1` → `Lock 2`) மட்டும் Lock எடுக்க வேண்டும்.
+  2. **Timeout பயன்படுத்துதல்**: `lock.acquire(timeout=2.0)` கொடுத்து குறிப்பிட்ட நேரத்தில் கிடைக்காவிட்டால் விலகிவிடுதல்.
+  3. **Context Manager (`with lock:`)**: Exception வந்தாலும் Lock தானாக release ஆவதை உறுதிசெய்தல்.
+  4. **Queue Architecture**: Shared memory + Locks-க்குப் பதிலாக `queue.Queue` மூலம் message passing செய்தல்.
+
+---
+
+### 4. Multiprocessing: Process-களுக்கு இடையேயான தகவல் தொடர்பு (IPC) & Memory Sharing
+
+Multiprocessing-ல் ஒவ்வொரு Process-க்கும் **தனி Memory space** இருக்கும் (global variable-ஐ நேரடியாக share செய்ய முடியாது). Process-களுக்கு இடையே தரவைப் பரிமாற (IPC) Python கீழ்க்கண்ட முறைகளைத் தருகிறது:
+
+```mermaid
+flowchart LR
+    P1["Process 1 (Producer)"] -->|"put(data)"| Q["multiprocessing.Queue / Pipe"]
+    Q -->|"get()"| P2["Process 2 (Consumer)"]
+    P1 <-->|"Direct Read/Write (Zero-Copy)"| SHM["shared_memory.SharedMemory"]
+    P2 <-->|"Direct Read/Write (Zero-Copy)"| SHM
+```
+
+| IPC / Sharing முறை | எப்படி வேலை செய்கிறது? | எப்போது பயன்படுத்த வேண்டும்? |
+| --- | --- | --- |
+| **`multiprocessing.Queue`** | Process-safe FIFO வரிசை (Pickle மூலம் data அனுப்பும்) | பல Producers & பல Consumers இருக்கும்போது (மிகவும் பாதுகாப்பானது) |
+| **`multiprocessing.Pipe`** | இரு Process-களுக்கு இடையே நேரடி இருவழி இணைப்பு | 2 Process-களுக்கு இடையில் மட்டும் மிக வேகமாக data அனுப்ப |
+| **`Value` / `Array`** | Shared memory-ல் ஒரே ஒரு எண்/மதிப்பு அல்லது fixed array | சின்ன counters, flags (Lock உடன் பாதுகாப்பாகப் பயன்படுத்தலாம்) |
+| **`multiprocessing.Manager`** | Server process மூலம் `dict`, `list` போன்றவற்றை share செய்தல் | Python `dict`/`list` share செய்ய வேண்டும்போது (ஆனால் சற்று மெதுவானது) |
+| **`shared_memory.SharedMemory`** | Raw RAM block-ஐ copy இல்லாமல் (Zero-Copy) share செய்தல் (Python 3.8+) | பெரிய NumPy arrays, Images, ML embeddings share செய்ய மிக வேகமானது |
+
+---
+
+## 🌍 Real-World FDE / Production Use Cases
+
+| துறை / சூழல் | பயன்படுத்தப்படும் முறை | நடைமுறை எடுத்துக்காட்டு |
+| --- | --- | --- |
+| **AI / LLM / RAG Pipelines** | `asyncio` + `Semaphore` + `Retry` | ஒரே நேரத்தில் 50 documents-க்கு OpenAI/Gemini Embedding API கால் அனுப்புதல் (rate-limit & exponential backoff உடன்) |
+| **Web Backends (Django / FastAPI)** | `asyncio` / Background Queue | பயனர் request-ஐத் தடுக்காமல் Email அனுப்புதல், Webhook கால் செய்தல், PDF report உருவாக்குதல் |
+| **Data Engineering / ETL** | `Generators (yield)` + `queue.Queue` | 10 GB Log/CSV கோப்புகளை RAM நிறையாமல் streaming செய்து PostgreSQL-ல் batch insert செய்தல் |
+| **Document / Image / ML Processing** | `ProcessPoolExecutor` + `SharedMemory` | நூற்றுக்கணக்கான PDF-களில் OCR எடுத்தல், Image resize, வீடியோ transcoding, CPU-heavy model inference |
+| **FinTech / E-Commerce** | `Lock` / DB Row Locking | ஒரே நேரத்தில் இருவர் கடைசிப் பொருளை வாங்கும்போது (inventory update) Race Condition வராமல் தடுத்தல் |
+
+---
+
+## 🎤 நேர்முகத் தேர்வு விரைவுக் குறிப்புகள் (Quick Interview Q&A)
+
+1. **Multithreading vs Asyncio முக்கிய வித்தியாசம்?**
+   - Multithreading-ல் **OS** எந்த thread ஓட வேண்டும் என முடிவு செய்யும் (*Preemptive multitasking*). Asyncio-ல் கோடில் உள்ள `await` இடத்தில் மட்டும் control மாறும் (*Cooperative multitasking*) — எனவே குறைந்த RAM-ல் ஆயிரக்கணக்கான I/O வேலைகளைக் கையாள முடியும்.
+2. **Asyncio-வில் ஏன் `time.sleep()` பயன்படுத்தக் கூடாது?**
+   - `time.sleep()` முழு Event Loop-ஐயும் நிறுத்திவிடும் (blocking). அதற்குப் பதிலாக `await asyncio.sleep()` பயன்படுத்த வேண்டும்.
+3. **Multiprocessing-ல் `if __name__ == "__main__":` ஏன் அவசியம்?**
+   - Windows மற்றும் macOS (`spawn` start method) சூழலில், புதிய child process இந்தக் கோப்பை மீண்டும் import செய்யும். இந்த guard இல்லாவிட்டால் முடிவில்லாமல் புதிய process-கள் உருவாகி crash ஆகும்.
+
+---
+
 ## 🗺️ அடுத்தகட்ட Practice திட்டம்
 
 - [ ] Context Managers (`with` statement & `contextlib`)
@@ -149,3 +264,4 @@ cd python-practices
 - [ ] File / CSV / JSON ETL Pipelines
 - [ ] SQLite / PostgreSQL CRUD & Transactions
 - [ ] Unit Testing (`unittest` / `pytest`)
+
