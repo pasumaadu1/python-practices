@@ -51,6 +51,9 @@ cd python-practices
 | 4 | `04_producer_consumer_queue.py` | Producer-Consumer Background Worker Pipeline | `queue.Queue`, `threading` |
 | 5 | `05_generators_vs_list_memory.py` | List vs Generator (`yield`) — RAM & வேகம் ஒப்பீடு | `tracemalloc`, `sys.getsizeof` |
 | 6 | `06_decorators_retry_and_timer.py` | Custom Decorators (Execution Timer + Exponential Backoff Retry) | `functools.wraps`, `time` |
+| 7 | `07_multiprocessing_error_recovery.py` | Multiprocessing Error Handling & `BrokenProcessPool` Recovery | `concurrent.futures`, `BrokenProcessPool` |
+| 8 | `08_production_logging.py` | Production Structured JSON Logging + Rotating File Handler | `logging`, `RotatingFileHandler`, `json` |
+| 9 | `09_unit_testing_demo.py` | Unit Testing (Sync, Exception, `unittest.mock.patch`, Async Tests) | `unittest`, `unittest.mock` |
 
 ---
 
@@ -141,6 +144,36 @@ cd python-practices
 
 ---
 
+### 7. `07_multiprocessing_error_recovery.py` — Multiprocessing Error Handling & Worker Recovery
+
+- **கருத்து**: Multiprocessing-ல் ஒரு task-ல் சாதாரண Exception (`ValueError`) வந்தால் அதை `as_completed()` மூலம் பிடித்து மற்ற tasks-ஐத் தொடர்வது, மற்றும் ஒரு worker process திடீரென crash (`os._exit` / OOM) ஆகி `BrokenProcessPool` வந்தால் அந்த poison-pill task-ஐத் தனிமைப்படுத்தி (isolate) recover ஆவது எப்படி என்பதைக் காட்டுகிறது.
+- **ரன் செய்யும் கமாண்ட்**:
+  ```bash
+  python3 07_multiprocessing_error_recovery.py
+  ```
+
+---
+
+### 8. `08_production_logging.py` — Production Structured JSON Logging
+
+- **கருத்து**: Production-ல் `print()` பயன்படுத்துவதற்குப் பதிலாக, `logging` module மூலம் JSON வடிவத்தில் (`timestamp`, `level`, `service`, `request_id`, `duration_ms`, `exception`) logs எழுதி, Console மற்றும் `RotatingFileHandler` (disk நிறையாமல் auto-rotate ஆகும்) ஆகிய இரண்டிலும் சேமிக்கும் முறை.
+- **ரன் செய்யும் கமாண்ட்**:
+  ```bash
+  python3 08_production_logging.py
+  ```
+
+---
+
+### 9. `09_unit_testing_demo.py` — Unit Testing (Sync, Mock, Async)
+
+- **கருத்து**: External API-ஐ நிஜமாக அழைக்காமல் `@patch` (Mocking) மூலம் சோதனை செய்வது, தவறான input-களுக்கு `assertRaises` சரிபார்ப்பது, மற்றும் `IsolatedAsyncioTestCase` மூலம் `async` function-ஐ test செய்வது.
+- **ரன் செய்யும் கமாண்ட்**:
+  ```bash
+  python3 09_unit_testing_demo.py
+  ```
+
+---
+
 ## 🧠 Concurrency ஆழமான கோட்பாடுகள் (Interview Guide)
 
 ### 1. எதை எப்போது தேர்ந்தெடுப்பது? (Decision Flowchart)
@@ -182,7 +215,22 @@ flowchart LR
 - **GIL-ஐத் தாண்டும் வழிகள்**:
   1. `multiprocessing` / `ProcessPoolExecutor` பயன்படுத்துதல்.
   2. `NumPy` / `Cython` / `Rust (PyO3)` extensions பயன்படுத்துதல்.
-  3. Python 3.13+ Free-Threaded mode (`--disable-gil` experimental build).
+  3. **Python 3.13+ Free-Threaded Mode (`--disable-gil` / PEP 703)** பயன்படுத்துதல்.
+
+#### Python 3.13+ Free-Threaded Mode ஒப்பீடு (Interview Highlight!)
+
+Python 3.13-ல் அறிமுகமான **Free-Threaded build (`python3.13t`)** GIL-ஐ நீக்கி, Multithreading மூலமே பல CPU cores-ஐப் பயன்படுத்த வழி செய்கிறது.
+
+| அம்சம் | Standard Python (GIL உள்ளது) | Python 3.13+ Free-Threaded (`--disable-gil`) | Multiprocessing |
+| --- | --- | --- | --- |
+| **CPU-Bound வேகம் (Threads)** | 1 Core மட்டும் (மெதுவு) | **பல Cores-ல் இணையாக ஓடும்** | **பல Cores-ல் இணையாக ஓடும்** |
+| **Memory பயன்பாடு** | குறைவு (Shared RAM) | குறைவு (Shared RAM) | அதிகம் (ஒவ்வொரு Process-க்கும் தனி RAM) |
+| **Data Sharing** | நேரடி Shared Memory | நேரடி Shared Memory (ஆனால் Locks மிக அவசியம்) | IPC (`Queue`, `Pipe`, `SharedMemory`) தேவை |
+| **Single-Thread வேகம்** | மிக வேகமானது | ~5%–10% சற்றுக் குறைவாக இருக்கலாம் (fine-grained locks) | மிக வேகமானது |
+| **Production தயார்நிலை** | 100% Stable | Experimental (3.13) → வேகமாக வளர்கிறது (சில C-extensions இன்னும் update ஆக வேண்டும்) | 100% Stable |
+
+> [!NOTE]
+> நேர்முகத் தேர்வில்: *"Python 3.13 Free-Threaded mode இருந்தாலும், crash isolation தேவைப்படும் இடங்களிலும் legacy C-extensions பயன்படுத்தும் இடங்களிலும் Multiprocessing இன்னும் மிக முக்கியம்"* என்று குறிப்பிடுவது உங்கள் ஆழமான புரிதலைக் காட்டும்.
 
 ---
 
@@ -233,6 +281,27 @@ flowchart LR
 
 ---
 
+### 5. Multiprocessing Error Handling & Worker Failure Recovery Patterns
+
+Multiprocessing-ல் ஒரு worker process-ல் பிழை ஏற்பட்டால் அது இரண்டு வகைப்படும்:
+
+```mermaid
+flowchart TD
+    Submit["Master Process: Task அனுப்புகிறது"] --> Run["Worker Process இயங்குகிறது"]
+    Run -->|"சாதாரண Python Exception (ValueError, KeyError)"| Catch["Future.result() மூலம் பிடித்து Log / DLQ-ல் சேர்த்தல்"]
+    Run -->|"Process Crash (OOM Kill, Segfault, os._exit)"| Broken["BrokenProcessPool பிழை!"]
+    Broken --> Isolate["Poison-Pill Task-ஐத் தனிமைப்படுத்துதல்"]
+    Isolate --> Recreate["புதிய ProcessPoolExecutor உருவாக்கி மீதமுள்ள Tasks தொடர்தல்"]
+```
+
+**Production Recovery Patterns (நேர்முகத் தேர்வுக்கு மிக முக்கியம்)**:
+1. **Task-Level Isolation (`as_completed`)**: `executor.map()`-க்குப் பதிலாக `executor.submit()` + `as_completed()` பயன்படுத்தினால், ஒரு task-ல் exception வந்தாலும் மற்ற tasks-ன் முடிவுகளை இழக்காமல் சேகரிக்கலாம்.
+2. **Dead-Letter Queue (DLQ)**: தோல்வியடைந்த record IDs மற்றும் error விவரங்களைத் தனியாக log/DB-ல் சேமித்து பிறகு மறுஆய்வு செய்தல்.
+3. **Worker Crash Recovery (`BrokenProcessPool`)**: ஒரு worker process திடீரென செத்துவிட்டால் (OOM/segfault), அந்த pool மீண்டும் பயன்படுத்த முடியாது. `BrokenProcessPool`-ஐ catch செய்து, அந்த task-ஐ *poison-pill* எனத் தனிமைப்படுத்திவிட்டு புதிய pool உருவாக்க வேண்டும் (பார்க்க: `07_multiprocessing_error_recovery.py`).
+4. **Timeout + `max_tasks_per_child`**: Python 3.11+ `ProcessPoolExecutor(max_tasks_per_child=100)` கொடுத்தால், குறிப்பிட்ட வேலைகளுக்குப் பிறகு worker process தானாக restart ஆகி memory leak-ஐத் தடுக்கும்.
+
+---
+
 ## 🌍 Real-World FDE / Production Use Cases
 
 | துறை / சூழல் | பயன்படுத்தப்படும் முறை | நடைமுறை எடுத்துக்காட்டு |
@@ -258,10 +327,10 @@ flowchart LR
 
 ## 🗺️ அடுத்தகட்ட Practice திட்டம்
 
+- [x] Production Logging (`08_production_logging.py` — JSON logs & `RotatingFileHandler`)
+- [x] Unit Testing (`09_unit_testing_demo.py` — `unittest`, `Mock`, `Async` tests)
 - [ ] Context Managers (`with` statement & `contextlib`)
 - [ ] Dataclasses, Enums & Strict Type Hints (`typing`)
-- [ ] Production Logging (`logging` module & JSON logs)
 - [ ] File / CSV / JSON ETL Pipelines
 - [ ] SQLite / PostgreSQL CRUD & Transactions
-- [ ] Unit Testing (`unittest` / `pytest`)
 
