@@ -73,7 +73,10 @@ cd python-practices
 | **Sequential** | ~4.5 வினாடிகள் | மெதுவாகும் | ஒரே PID, ஒரே `MainThread` |
 | **Multithreading** | **~1.5 வினாடிகள்** | Sequential போலவே இருக்கும் (GIL தடை) | ஒரே PID, வெவ்வேறு Threads (`_0`, `_1`, `_2`) |
 | **Asyncio** | **~1.5 வினாடிகள்** | பொருந்தாது | ஒரே PID, ஒரே `MainThread` (குறைந்த memory) |
-| **Multiprocessing** | சிறிய I/O-க்கு தேவையில்லை | **மிக வேகமாகும்** (GIL-ஐத் தாண்டும்) | **வெவ்வேறு PID-கள்** (தனித்தனி CPU cores) |
+| **Multiprocessing** | சிறிய I/O-க்கு தேவையில்லை | **மிக வேகமாகும்** (GIL-ஐத் தாண்டும்) | **வெவ்வேறு PID & OS TID-கள்** (ஒவ்வொரு Process-க்கும் தனி `MainThread`) |
+
+> [!TIP]
+> `01_concurrency_demo.py` இப்போது `PID`, `Parent PID`, உண்மையான Linux OS Thread ID (`TID` — `threading.get_native_id()`), `Master TID`, மற்றும் `Active Threads` எண்ணிக்கையையும் காட்டும். இதன் மூலம் Multithreading-ல் `Active Threads: 1 → 4 → 1` மாறுவதையும், Multiprocessing-ல் ஒவ்வொரு worker process-க்கும் **வெவ்வேறு PID மற்றும் வெவ்வேறு OS TID** உருவாவதையும் நேரடியாகப் பார்க்கலாம்.
 
 ---
 
